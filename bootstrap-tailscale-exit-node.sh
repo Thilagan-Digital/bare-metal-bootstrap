@@ -122,7 +122,7 @@ fi
 # return traffic is already covered by ufw's ESTABLISHED,RELATED forward
 # accept, and adding the reverse would let the internet initiate into tunnel
 # clients on an internet-facing box. No-op where ufw isn't installed/active.
-if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
+if command -v ufw >/dev/null 2>&1 && grep -q "Status: active" <<<"$(ufw status 2>/dev/null)"; then
   WAN_IFACE="$(ip -o route show default 2>/dev/null | awk '{print $5; exit}')"
   if [ -n "$WAN_IFACE" ]; then
     log "Allowing tailscale0 -> $WAN_IFACE forwarding in ufw (exit-node egress)..."
