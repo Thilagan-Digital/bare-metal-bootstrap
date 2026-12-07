@@ -128,6 +128,23 @@ else
     fi
 fi
 
+# Write the same upstreams to a durable source that tailscaled never touches.
+# Without it the ONLY copy of the real resolvers after the join below is
+# tailscaled's own /etc/resolv.pre-tailscale-backup.conf, which it rewrites
+# without fsync: a power cut seconds after that write left resolv.conf 0 bytes
+# with no backup on three nodes at once (homelab-infra fault
+# `pve-resolv-conf-zeroed`, 2026-12-03). homelab-infra's `node_dns` role owns this
+# file once the node is converged, and installs the tailscaled ExecStartPre
+# guard that rewrites resolv.conf from it when both of tailscaled's files have
+# lost every upstream. Written here so the source exists from the first boot.
+# Not overwritten if present: after the first converge the role is the owner.
+if [ ! -s /etc/default/node-dns ]; then
+    printf '# Written by bare-metal-bootstrap step 7; owned by homelab-infra roles/node_dns after the first converge.\nNODE_DNS_SERVERS="%s %s"\nNODE_DNS_SEARCH=""\n' \
+        "${NODE_DNS1}" "${NODE_DNS2}" > /etc/default/node-dns
+    sync /etc/default/node-dns
+    echo "    wrote durable upstream source /etc/default/node-dns"
+fi
+
 echo "==> 8. Bootstrapping the Tailscale client..."
 curl -fsSL https://tailscale.com/install.sh | sh
 if [ -n "${TS_AUTHKEY:-}" ]; then
