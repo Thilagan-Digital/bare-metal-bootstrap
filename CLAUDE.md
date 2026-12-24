@@ -3,8 +3,8 @@
 ## 🤖 Pre-flight Rule: Claiming GitHub Issues
 
 Before working on any GitHub issue targeting this repo:
-1. Bind the issue to your active session and host (`dev-vm`):
+1. Claim it, from any machine or cloud session:
    ```bash
-   python3 ../system-docs-hub/.agents/skills/claim-issue/scripts/claim_issue.py <ISSUE_NUMBER>
+   node ../system-docs-hub/scripts/agent-loop/run.js claim <ISSUE_NUMBER>
    ```
-2. Confirm the Project #5 metadata fields (`Status = In progress`, `Session`, `Host`, `AI Vendor`, `Preferred Model`) are set.
+2. Exit 3 means another session holds it or an open PR already references it: stop and ask.
