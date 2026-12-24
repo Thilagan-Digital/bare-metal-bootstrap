@@ -21,7 +21,7 @@
       "pinDigests": true
     },
     {
-      "description": "Automerge patch, digest, pin, and lockfile maintenance updates",
+      "description": "Automerge is OFF: the Hub daily renovate-merge.yml is the only merger of Renovate PRs (Thilagan-Digital/system-docs-hub#1740, ADR-2026-PLATFORM-OPS-02 §2.3 amendment). Kept as a rule so the update types stay listed in one place",
       "matchUpdateTypes": [
         "patch",
         "digest",
@@ -29,7 +29,7 @@
         "pinDigest",
         "lockFileMaintenance"
       ],
-      "automerge": true
+      "automerge": false
     },
     {
       "description": "Group GitHub Actions updates",
