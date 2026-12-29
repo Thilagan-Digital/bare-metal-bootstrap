@@ -30,22 +30,23 @@ jobs:
             bash -n "$f"
           done
 
-  ansible-lint:
+  # The playbooks are gone (Thilagan-Digital/system-docs-hub#2185). The job keeps
+  # its name because the protect-main ruleset requires "Ansible syntax check".
+  # A playbook that comes back needs ansible-lint, at a pinned version, here.
+  no-playbooks:
     name: Ansible syntax check
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with:
-          python-version: "3.x"
-
-      - name: Install Ansible
-        run: pip install ansible-core
-
-      - name: Playbook syntax check
-        run: ansible-playbook --syntax-check -i inventory.example/hosts.ini site.yml
+      - name: No playbook without ansible-lint
+        run: |
+          set -euo pipefail
+          found="$(git ls-files 'playbooks/*' 'roles/*' site.yml ansible.cfg)"
+          if [ -n "$found" ]; then
+            echo "::error::Ansible files are back; replace this step with ansible-lint at a pinned version: $found"
+            exit 1
+          fi
 
   secrets:
     name: secrets

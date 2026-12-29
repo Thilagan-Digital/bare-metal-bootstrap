@@ -1,7 +1,7 @@
 # Contributing
 
 This repo is a set of small, standalone bash scripts that bootstrap bare
-hardware (Proxmox nodes, a NAS, an Ansible controller) to a minimally-alive
+hardware (exit nodes, a NAS, an Ansible controller) to a minimally-alive
 state before a private automation repo's Ansible takes over. Each script is
 fetched and run directly via `curl | bash` — see the README — so every
 change has to preserve that single-file, no-dependencies usage.
@@ -15,6 +15,9 @@ change has to preserve that single-file, no-dependencies usage.
 - **Idempotent.** Re-running a script should converge to the desired state,
   not fail because something already exists. Check before installing
   (`dpkg -s`, `command -v`), matching the existing scripts.
+- **Verified downloads.** Install from a signed apt repository with the key's
+  fingerprint pinned, or from a pinned release checked against a SHA-256.
+  Never pipe a vendor's installer into a shell.
 - **Self-contained.** Each `bootstrap-*.sh` must keep working as a single
   file piped straight from `raw.githubusercontent.com` — don't introduce a
   dependency on sourcing another file in this repo.
@@ -28,7 +31,7 @@ change has to preserve that single-file, no-dependencies usage.
    `docs/...`.
 2. Make the change.
 3. Commit with [Conventional Commits](https://www.conventionalcommits.org/):
-   `type(scope): description`, e.g. `fix(pve): handle missing ceph.sources`.
+   `type(scope): description`, e.g. `fix(nas): install docker-compose-v2`.
 4. Open a PR against `main`. The `protect-main` ruleset requires a PR with
    resolved review threads before merging — see `.github/rulesets/`.
 5. Squash-merge once reviewed.
@@ -57,15 +60,9 @@ for f in *.sh; do bash -n "$f"; done
 ```
 
 For anything that touches repo config, package sources, or networking
-(`bootstrap-node.sh`, `bootstrap-nas-base.sh`), test end-to-end on a
+(`bootstrap-nas-base.sh`), test end-to-end on a
 throwaway VM or spare hardware before merging — these scripts modify system
 state and are hard to unwind from CI.
-
-For the Ansible pipeline, validate playbook syntax before opening a PR:
-
-```bash
-ansible-playbook --syntax-check -i inventory.example/hosts.ini site.yml
-```
 
 ## Adding a new bootstrap script
 
@@ -75,15 +72,3 @@ ansible-playbook --syntax-check -i inventory.example/hosts.ini site.yml
 - Keep the same structure as the existing scripts: shebang, header comment
   (purpose, usage, one-liner), root check, then numbered steps with
   `log`-style echoes.
-
-## Editing the cluster pipeline
-
-- Keep `bootstrap-node.sh`, `site.yml`, and everything under `playbooks/`
-  **generic** — no real hostnames, IPs, cluster names, or storage paths.
-  Every deployment-specific value belongs in a git-ignored
-  `private-inventory/`, referenced through variables with sensible
-  `default()` fallbacks.
-- Only ever add example values to `inventory.example/` — using placeholder
-  addresses (`10.10.10.x`) and placeholder hostnames (`pve-01`, `qdevice-01`).
-- Passwords are always referenced from an Ansible Vault variable
-  (`{{ vault_* }}`), never written into a playbook or committed file.
