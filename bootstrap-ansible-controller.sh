@@ -2,8 +2,8 @@
 #
 # Ansible Controller Bootstrap Script
 # Installs the prerequisites for running `ansible-playbook` against a fleet
-# from this host (ansible-core, python3, openssh-client, python3-pexpect,
-# git, Doppler CLI), optionally joins the host to a Tailscale network so the
+# from this host (ansible-core, python3, openssh-client, git,
+# Doppler CLI), optionally joins the host to a Tailscale network so the
 # controller can reach fleet hosts by MagicDNS name, ensures the controller
 # has its own SSH keypair, and — if you pass a target list — pushes that
 # public key out to each managed host so Ansible can reach them without a
@@ -16,7 +16,7 @@
 # never written to a file, never logged.
 #
 # Usage:
-#   Run as root — most minimal images (a fresh Proxmox VE install included)
+#   Run as root — most minimal images (a fresh Debian install included)
 #   don't have `sudo` installed at all, so prefix with `sudo` only if you're
 #   not already root.
 #
@@ -48,18 +48,55 @@ RED='\033[0;31m'
 
 [ "$(id -u)" -eq 0 ] || { echo -e "${RED}==> Run as root (./bootstrap-ansible-controller.sh, or sudo ./bootstrap-ansible-controller.sh if not already root)${NC}" >&2; exit 1; }
 
+export DEBIAN_FRONTEND=noninteractive
+
+# Adds a third-party apt repository. apt then checks every package against the
+# repository's signing key, and only the key pinned here is accepted: --export
+# writes nothing if the download does not hold it. This function is the same in
+# every script that has it (each script must work as a single file).
+#   add_apt_repo <name> <keyring file> <key url> <key fingerprint> <repo url, suite, component>
+add_apt_repo() {
+  local name="$1" keyring="$2" key_url="$3" fingerprint="$4" repo="$5" tmp
+  apt-get update -qq || return 1
+  apt-get install -y -qq ca-certificates curl gnupg || return 1
+  tmp="$(mktemp -d)" || return 1
+  if ! curl -fsSL --proto '=https' "$key_url" -o "$tmp/key" \
+    || ! gpg --homedir "$tmp" --batch --quiet --import "$tmp/key" \
+    || ! gpg --homedir "$tmp" --batch --export "$fingerprint" > "$tmp/keyring" \
+    || ! [ -s "$tmp/keyring" ]; then
+    rm -rf "$tmp"
+    echo "==> error: $key_url did not give the expected signing key ($fingerprint); $name was not installed" >&2
+    return 1
+  fi
+  install -D -m 0644 "$tmp/keyring" "$keyring" || return 1
+  rm -rf "$tmp"
+  echo "deb [signed-by=$keyring] $repo" > "/etc/apt/sources.list.d/$name.list" || return 1
+  apt-get update -qq || return 1
+}
+
+install_tailscale() {
+  local ID="" VERSION_CODENAME=""
+  # shellcheck source=/dev/null
+  . /etc/os-release
+  case "$ID" in
+    debian|ubuntu|raspbian) ;;
+    *) echo "==> error: no Tailscale apt repository for '$ID'; install Tailscale by hand, then re-run" >&2; return 1 ;;
+  esac
+  add_apt_repo tailscale /usr/share/keyrings/tailscale-archive-keyring.gpg \
+    "https://pkgs.tailscale.com/stable/$ID/$VERSION_CODENAME.noarmor.gpg" \
+    2596A99EAAB33821893C0A79458CA832957F5868 \
+    "https://pkgs.tailscale.com/stable/$ID $VERSION_CODENAME main" || return 1
+  # tailscale-archive-keyring keeps the signing key current, as Tailscale's own installer does.
+  apt-get install -y -qq tailscale tailscale-archive-keyring
+}
+
 echo -e "${GREEN}==> Initializing Ansible Controller Bootstrap Sequence...${NC}"
 
-# 1. Ansible-core, python3, openssh-client, pexpect (drives pvecm's
-#    interactive prompts via ansible.builtin.expect), gnupg/gpgv — a minimal
-#    image (e.g. a fresh Proxmox VE install) often lacks gpgv, which the
-#    Doppler CLI installer in step 2 requires for signature verification
-#    even though gnupg itself may already be present — git, needed to
-#    clone the automation repos (this one and your private inventory) once
-#    this controller is set up, and ansible-lint so the same lint gate CI
-#    enforces (.github/workflows/ci.yml `ansible-lint playbooks/site.yml`)
+# 1. Ansible-core, python3, openssh-client, git (to clone your private
+#    automation repo once this controller is set up), and ansible-lint so the
+#    same lint gate CI enforces (.github/workflows/ci.yml `ansible-lint playbooks/site.yml`)
 #    can be run locally on the controller before pushing.
-PACKAGES=(ansible-core ansible-lint python3 openssh-client python3-pexpect gnupg gpgv git)
+PACKAGES=(ansible-core ansible-lint python3 openssh-client git)
 missing_packages=()
 for pkg in "${PACKAGES[@]}"; do
     dpkg -s "$pkg" >/dev/null 2>&1 || missing_packages+=("$pkg")
@@ -73,12 +110,16 @@ else
     apt-get install -y -qq "${missing_packages[@]}"
 fi
 
-# 2. Doppler CLI (official installer; already a no-op if current)
+# 2. Doppler CLI, from its signed apt repository
 if command -v doppler >/dev/null 2>&1; then
     echo -e "${GREEN}==> Doppler CLI already installed ($(doppler --version))${NC}"
 else
     echo -e "${YELLOW}==> Installing Doppler CLI...${NC}"
-    curl -fsSL https://cli.doppler.com/install.sh | sh
+    add_apt_repo doppler-cli /usr/share/keyrings/doppler-archive-keyring.gpg \
+        https://packages.doppler.com/public/cli/gpg.DE2A7741A397C129.key \
+        DE2A7741A397C129 \
+        "https://packages.doppler.com/public/cli/deb/debian any-version main"
+    apt-get install -y -qq doppler
 fi
 
 # 3. Tailscale — join the tailnet so this host can reach fleet hosts by
@@ -87,7 +128,7 @@ echo -e "${YELLOW}==> Installing Tailscale...${NC}"
 if command -v tailscale >/dev/null 2>&1; then
     echo -e "${GREEN}==> Tailscale already installed${NC}"
 else
-    curl -fsSL https://tailscale.com/install.sh | sh
+    install_tailscale
 fi
 
 echo -e "${GREEN}==> Bootstrapping Tailscale client connection...${NC}"

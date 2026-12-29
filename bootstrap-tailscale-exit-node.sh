@@ -42,6 +42,48 @@ die()  { echo -e "${RED}==> error: $*${NC}" >&2; exit 1; }
 
 SYSCTL_FILE="/etc/sysctl.d/99-tailscale.conf"
 
+export DEBIAN_FRONTEND=noninteractive
+
+# Adds a third-party apt repository. apt then checks every package against the
+# repository's signing key, and only the key pinned here is accepted: --export
+# writes nothing if the download does not hold it. This function is the same in
+# every script that has it (each script must work as a single file).
+#   add_apt_repo <name> <keyring file> <key url> <key fingerprint> <repo url, suite, component>
+add_apt_repo() {
+  local name="$1" keyring="$2" key_url="$3" fingerprint="$4" repo="$5" tmp
+  apt-get update -qq || return 1
+  apt-get install -y -qq ca-certificates curl gnupg || return 1
+  tmp="$(mktemp -d)" || return 1
+  if ! curl -fsSL --proto '=https' "$key_url" -o "$tmp/key" \
+    || ! gpg --homedir "$tmp" --batch --quiet --import "$tmp/key" \
+    || ! gpg --homedir "$tmp" --batch --export "$fingerprint" > "$tmp/keyring" \
+    || ! [ -s "$tmp/keyring" ]; then
+    rm -rf "$tmp"
+    echo "==> error: $key_url did not give the expected signing key ($fingerprint); $name was not installed" >&2
+    return 1
+  fi
+  install -D -m 0644 "$tmp/keyring" "$keyring" || return 1
+  rm -rf "$tmp"
+  echo "deb [signed-by=$keyring] $repo" > "/etc/apt/sources.list.d/$name.list" || return 1
+  apt-get update -qq || return 1
+}
+
+install_tailscale() {
+  local ID="" VERSION_CODENAME=""
+  # shellcheck source=/dev/null
+  . /etc/os-release
+  case "$ID" in
+    debian|ubuntu|raspbian) ;;
+    *) echo "==> error: no Tailscale apt repository for '$ID'; install Tailscale by hand, then re-run" >&2; return 1 ;;
+  esac
+  add_apt_repo tailscale /usr/share/keyrings/tailscale-archive-keyring.gpg \
+    "https://pkgs.tailscale.com/stable/$ID/$VERSION_CODENAME.noarmor.gpg" \
+    2596A99EAAB33821893C0A79458CA832957F5868 \
+    "https://pkgs.tailscale.com/stable/$ID $VERSION_CODENAME main" || return 1
+  # tailscale-archive-keyring keeps the signing key current, as Tailscale's own installer does.
+  apt-get install -y -qq tailscale tailscale-archive-keyring
+}
+
 echo -e "${GREEN}==> Initializing Tailscale Exit Node Bootstrap Sequence...${NC}"
 
 # Default the tailnet name to the machine's own (short) hostname rather than
@@ -50,12 +92,12 @@ echo -e "${GREEN}==> Initializing Tailscale Exit Node Bootstrap Sequence...${NC}
 TS_HOSTNAME="${TS_HOSTNAME:-$(hostname -s 2>/dev/null || hostname)}"
 [ -n "$TS_HOSTNAME" ] || die "could not determine this host's hostname; set TS_HOSTNAME explicitly"
 
-# 1. Install Tailscale (official install script is idempotent).
+# 1. Install Tailscale from its signed apt repository.
 if command -v tailscale >/dev/null 2>&1; then
   log "Tailscale already installed ($(tailscale version | head -n1))"
 else
   log "Installing Tailscale..."
-  curl -fsSL https://tailscale.com/install.sh | sh
+  install_tailscale
 fi
 
 # 2. Enable IPv4 + IPv6 forwarding (required for exit-node routing).

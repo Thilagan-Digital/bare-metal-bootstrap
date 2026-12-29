@@ -122,6 +122,30 @@ apt_update_once() {
   fi
 }
 
+# Adds a third-party apt repository. apt then checks every package against the
+# repository's signing key, and only the key pinned here is accepted: --export
+# writes nothing if the download does not hold it. This function is the same in
+# every script that has it (each script must work as a single file).
+#   add_apt_repo <name> <keyring file> <key url> <key fingerprint> <repo url, suite, component>
+add_apt_repo() {
+  local name="$1" keyring="$2" key_url="$3" fingerprint="$4" repo="$5" tmp
+  apt-get update -qq || return 1
+  apt-get install -y -qq ca-certificates curl gnupg || return 1
+  tmp="$(mktemp -d)" || return 1
+  if ! curl -fsSL --proto '=https' "$key_url" -o "$tmp/key" \
+    || ! gpg --homedir "$tmp" --batch --quiet --import "$tmp/key" \
+    || ! gpg --homedir "$tmp" --batch --export "$fingerprint" > "$tmp/keyring" \
+    || ! [ -s "$tmp/keyring" ]; then
+    rm -rf "$tmp"
+    echo "==> error: $key_url did not give the expected signing key ($fingerprint); $name was not installed" >&2
+    return 1
+  fi
+  install -D -m 0644 "$tmp/keyring" "$keyring" || return 1
+  rm -rf "$tmp"
+  echo "deb [signed-by=$keyring] $repo" > "/etc/apt/sources.list.d/$name.list" || return 1
+  apt-get update -qq || return 1
+}
+
 # ---------------------------------------------------------------------------
 # 1. nftables: scope sensitive ports to the tailnet
 # ---------------------------------------------------------------------------
@@ -266,11 +290,12 @@ elif [ "$HARDEN_CROWDSEC" = "1" ]; then
     log "CrowdSec already installed ($(cscli version 2>/dev/null | head -n1 || echo 'version unknown'))"
   else
     log "Installing CrowdSec..."
-    # Official repo-setup script (same pattern as the Tailscale/AdGuard
-    # installers used elsewhere in this repo).
-    curl -fsSL https://install.crowdsec.net | sh || die "could not set up the CrowdSec package repository"
-    apt_updated=0 # the repo script added a new source; force a re-update
-    apt_update_once
+    add_apt_repo crowdsec_crowdsec /etc/apt/keyrings/crowdsec_crowdsec-archive-keyring.gpg \
+      https://packagecloud.io/crowdsec/crowdsec/gpgkey \
+      6A89E3C2303A901A889971D3376ED5326E93CD0C \
+      "https://packagecloud.io/crowdsec/crowdsec/any/ any main" \
+      || die "could not set up the CrowdSec package repository"
+    apt_updated=1
     apt-get install -y -qq crowdsec || die "could not install crowdsec"
   fi
   systemctl enable --now --quiet crowdsec || warn "could not enable/start crowdsec"
