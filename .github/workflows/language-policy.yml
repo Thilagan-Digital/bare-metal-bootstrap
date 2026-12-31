@@ -7,6 +7,8 @@ name: Language Policy
 #
 # Copied verbatim from Thilagan-Digital/system-docs-hub@0d7e5650361b541e1dfede45fab10be248eddccb
 # .github/workflows/language-policy-guard.yml (the block between the begin/end markers).
+# One difference to keep on the next sync: the Hub's copy allows Rust, this one does not
+# (ADR-2026-PLATFORM-OPS-17 Decision 5).
 # When the Hub's denylist changes, update this copy in the same rollout (ADR §2.5).
 # The begin-marker comment below names a Hub-only test file (it is kept so the block stays
 # byte-identical); this repo has no copy of that test.
